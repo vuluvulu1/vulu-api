@@ -15,5 +15,8 @@ const messageSchema = new mongoose.Schema({
 });
 messageSchema.index({ to: 1, createdAt: 1 });
 messageSchema.index({ from: 1, to: 1, createdAt: -1 });
+// Her yoklamada: okunmamış sayısı (to + readAt: null) ve okundu bilgisi (from + readAt aralığı)
+messageSchema.index({ to: 1, readAt: 1 });
+messageSchema.index({ from: 1, readAt: 1 });
 
 module.exports = mongoose.model('Message', messageSchema);

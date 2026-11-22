@@ -2,6 +2,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const PackShare = require('../models/PackShare');
 const User = require('../models/User');
+const Friendship = require('../models/Friendship');
 const { requireAuth } = require('../middleware/auth');
 const { createCounter } = require('../middleware/rateLimit');
 
@@ -23,6 +24,7 @@ const NAME = /^[A-Za-z0-9_]{3,16}$/;
 const MOD_HOSTS = ['https://cdn.modrinth.com/', 'https://edge.forgecdn.net/', 'https://mediafilez.forgecdn.net/'];
 const MANUAL_HOST = 'https://www.curseforge.com/';
 const createLimit = createCounter({ windowMs: 60 * 60 * 1000, max: 20 });
+const uploadLimit = createCounter({ windowMs: 60 * 60 * 1000, max: 20 });   // zip yüklemesi (paylaşıma bağlanmayanlar 24 saatte silinir)
 
 const bucket = () => new mongoose.mongo.GridFSBucket(mongoose.connection.db, { bucketName: BUCKET });
 const files = () => mongoose.connection.db.collection(`${BUCKET}.files`);
@@ -75,6 +77,7 @@ async function findVisible(id, username) {
 
 // POST /packshares/files — ayar dosyalarının zip'i (100 MB'a kadar)
 router.post('/files', (req, res) => {
+    if (uploadLimit.hit(req.user.username)) return res.status(429).json({ error: 'Çok sık paket gönderiyorsun, biraz bekle.' });
     if (Number(req.headers['content-length'] || 0) > MAX_OVERRIDES)
         return res.status(413).json({ error: 'Paket dosyaları 100 MB\'ı aşıyor.' });
     const upload = bucket().openUploadStream(`overrides-${Date.now()}`, { metadata: { uploadedBy: req.user.username } });
@@ -118,6 +121,9 @@ router.post('/', async (req, res) => {
 
     const recipient = await User.findOne({ username: b.to, isActive: { $ne: false } }).select('username').lean();
     if (!recipient) return res.status(404).json({ error: 'Kullanıcı bulunamadı.' });
+    // Paketteki modlar alıcının bilgisayarında çalışır: yalnızca kabul edilmiş arkadaşa gönderilebilir
+    if (!await Friendship.exists({ ...Friendship.pair(me, recipient.username), status: 'accepted' }))
+        return res.status(403).json({ error: 'Paketi yalnızca arkadaşlarına gönderebilirsin.' });
     if (!mongoose.isValidObjectId(b.overridesFileId)) return res.status(400).json({ error: 'Paket dosyası bulunamadı, tekrar dene.' });
     const file = await files().findOne({ _id: new mongoose.Types.ObjectId(String(b.overridesFileId)), 'metadata.uploadedBy': me });
     if (!file || await PackShare.exists({ overridesFileId: file._id })) return res.status(400).json({ error: 'Paket dosyası bulunamadı, tekrar dene.' });

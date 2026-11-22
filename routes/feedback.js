@@ -60,6 +60,13 @@ router.get('/attachments/:id', requireAuth, async (req, res) => {
     const id = new mongoose.Types.ObjectId(req.params.id);
     const file = await mongoose.connection.db.collection(FILE_BUCKET + '.files').findOne({ _id: id });
     if (!file) return res.status(404).json({ error: 'Dosya bulunamadı.' });
+    // Ek, yazısını görebilen herkese açık: rol kısıtlı paketin yazısıysa o paketi görebilenlere; henüz bir yazıya
+    // eklenmemişse yalnızca yükleyene ve adminlere
+    const owner = await Feedback.findOne({ 'attachments.id': id }).select('pack').lean();
+    const uploader = file.metadata?.uploader === String(req.user._id);
+    if (!owner && !uploader && !req.user.isAdmin) return res.status(404).json({ error: 'Dosya bulunamadı.' });
+    if (owner && mongoose.isValidObjectId(owner.pack) && !canSeePack(req.user, await Pack.findById(owner.pack).select('roles').lean()))
+        return res.status(404).json({ error: 'Dosya bulunamadı.' });
     const mime = file.metadata?.mime || 'application/octet-stream';
     res.set({
         'Content-Type': mime,
