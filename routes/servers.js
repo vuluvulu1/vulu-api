@@ -33,10 +33,11 @@ async function chatServer(req, res) {
     return server;
 }
 
-// GET /servers/:id/chat?after=<seq> — oyun içi sohbet (son 50, ya da after'dan sonrakiler)
+// GET /servers/:id/chat?after=<seq> — oyun içi sohbet (son 100, ya da after'dan sonrakiler)
+// GET /servers/:id/chat?before=<seq> — daha eski 50 satır (kayıtlı geçmişten)
 router.get('/:id/chat', requireAuth, async (req, res) => {
     if (!await chatServer(req, res)) return;
-    res.json(mcchat.since(req.query.after));
+    res.json(req.query.before ? await mcchat.before(req.query.before) : await mcchat.since(req.query.after));
 });
 
 // POST /servers/:id/chat { text } — oyunda herkese "[Launcher] ad: mesaj"
