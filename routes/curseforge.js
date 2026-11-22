@@ -70,6 +70,8 @@ router.get('/search', (req, res) => {
     if (!CLASS_IDS.has(classId)) return res.status(400).json({ error: 'İçerik türü geçersiz.' });
     const params = new URLSearchParams({ gameId: GAME_ID, classId });
     if (typeof q.searchFilter === 'string' && q.searchFilter.trim()) params.set('searchFilter', q.searchFilter.trim().slice(0, 100));
+    // Kısa adla tam eşleşme (launcher'a yapıştırılan proje bağlantısı)
+    if (typeof q.slug === 'string' && /^[a-z0-9_.-]{1,100}$/i.test(q.slug)) params.set('slug', q.slug);
     if (typeof q.gameVersion === 'string' && VERSION.test(q.gameVersion)) params.set('gameVersion', q.gameVersion);
     if (LOADER_TYPES.has(int(q.modLoaderType))) params.set('modLoaderType', int(q.modLoaderType));
     if (typeof q.categoryIds === 'string' && q.categoryIds) {
