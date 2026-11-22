@@ -76,6 +76,7 @@ mongoose.connect(process.env.MONGO_URI)
 app.use('/auth', require('./routes/auth'));
 app.use('/users', require('./routes/users'));
 app.use('/packs', require('./routes/packs'));
+app.use('/packshares', require('./routes/packShares'));
 app.use('/feedback', require('./routes/feedback'));
 app.use('/servers', require('./routes/servers'));
 app.use('/messages', require('./routes/messages'));
