@@ -108,6 +108,14 @@ router.get('/mods/:id/description', (req, res) => {
     return forward(res, `/v1/mods/${id}/description`, { ttl: TTL.long });
 });
 
+// GET /curseforge/mods/:id/files/:fileId/changelog — dosyanın değişiklik notu (HTML; launcher temizleyip gösterir)
+router.get('/mods/:id/files/:fileId/changelog', (req, res) => {
+    const id = int(req.params.id);
+    const fileId = int(req.params.fileId);
+    if (!id || !fileId) return res.status(404).json({ error: 'CurseForge\'da bulunamadı.' });
+    return forward(res, `/v1/mods/${id}/files/${fileId}/changelog`, { ttl: TTL.long });
+});
+
 // GET /curseforge/mods/:id/files?gameVersion=&modLoaderType=&index=&pageSize=
 router.get('/mods/:id/files', (req, res) => {
     const id = int(req.params.id);
