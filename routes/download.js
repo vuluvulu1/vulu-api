@@ -10,6 +10,7 @@ const router = express.Router();
 
 const FILES = {
     windows: '/releases/vulu-launcher-setup.exe',
+    linux: '/releases/vulu-launcher-setup-x86_64.AppImage',
     android: '/releases/android/vulu-launcher.apk',
 };
 const REPEAT_MS = 60 * 60 * 1000;
@@ -25,9 +26,9 @@ const counts = () => mongoose.connection.db.collection('downloads');
 
 // Sayaçtan önceki kurulum indirmeleri: GitHub sürümlerindeki vulu-launcher-setup.exe sayısı (0.9.x–0.14.x).
 // Sunucudan inen kurulumlar o dönem kayıt altına alınmadı.
-const BEFORE_COUNTER = { windows: 4, android: 0 };
+const BEFORE_COUNTER = { windows: 4, linux: 0, android: 0 };
 
-/** İndirme sayıları: { windows, android, total }. */
+/** İndirme sayıları: { windows, linux, android, total }. */
 async function downloadCounts() {
     const docs = await counts().find({ _id: { $in: Object.keys(FILES) } }).toArray();
     const result = Object.fromEntries(Object.keys(FILES).map(k => [k, (docs.find(d => d._id === k)?.count || 0) + (BEFORE_COUNTER[k] || 0)]));
@@ -35,7 +36,7 @@ async function downloadCounts() {
     return result;
 }
 
-// GET /download/windows, /download/android
+// GET /download/windows, /download/linux, /download/android
 router.get('/:kind', async (req, res) => {
     const file = FILES[req.params.kind];
     if (!file) return res.status(404).json({ error: 'Böyle bir indirme yok.' });
