@@ -16,6 +16,7 @@ function memoryStore() {
             d.usedAt = at;
             return true;
         },
+        async unmarkUsed(_id) { const d = docs.find(x => x._id === _id); if (d) d.usedAt = null; },
         async deleteFamily(family) { for (let i = docs.length - 1; i >= 0; i--) if (docs[i].family === family) docs.splice(i, 1); },
     };
 }
@@ -85,4 +86,15 @@ test('çıkış aileyi siler', async () => {
     await svc.revoke(r.refreshToken);
     assert.strictEqual(store.docs.length, 0);
     await svc.revoke('yok'); // bilinmeyen token hata vermez
+});
+
+test('yeni token yazılamazsa eski token geçerli kalır (sonraki yenileme çalınma sayılmaz)', async () => {
+    const { svc, store } = setup();
+    const t = await svc.issue({ username: 'ali', tokenVersion: 0 });
+    const insert = store.insert;
+    store.insert = async () => { throw new Error('veritabanı geçici hatası'); };
+    await assert.rejects(svc.rotate(t), /geçici/);
+    store.insert = insert;
+    const r = await svc.rotate(t);
+    assert.strictEqual(r.ok, true, `ikinci deneme geçmeli: ${r.reason}`);
 });
