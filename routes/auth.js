@@ -11,13 +11,7 @@ const { mailEnabled, sendMail, verificationMail } = require('../lib/mail');
 const settings = require('../lib/settings');
 const { createUserFromRegistration } = require('../lib/registrations');
 const notify = require('../lib/notify');
-const RefreshToken = require('../models/RefreshToken');
-const { createRefreshService, mongoStore } = require('../lib/refreshTokens');
-
-const refreshTokens = createRefreshService({
-    store: mongoStore(RefreshToken),
-    findUser: username => User.findOne({ username }).select('username isActive isAdmin tokenVersion').lean(),
-});
+const refreshTokens = require('../lib/refreshService');
 
 const router = express.Router();
 

@@ -18,6 +18,8 @@ const { tokenHash } = require('./yggdrasil');
 const { requireAuth, requirePackReader, signToken, PANEL_PREFIX, panelTokenHash } = require('../middleware/auth');
 const { visiblePacksQuery, roleMap, rolesOf } = require('../lib/access');
 const settings = require('../lib/settings');
+const { changePassword } = require('../lib/passwordChange');
+const refreshTokens = require('../lib/refreshService');
 
 const router = express.Router();
 
@@ -464,26 +466,21 @@ router.delete('/me/panel-token', requirePackReader, async (req, res) => {
 
 // POST /users/me/password
 router.post('/me/password', requireAuth, async (req, res) => {
-    const currentPassword = typeof req.body.currentPassword === 'string' ? req.body.currentPassword : '';
-    const newPassword = typeof req.body.newPassword === 'string' ? req.body.newPassword : '';
-    if (!currentPassword || !newPassword)
-        return res.status(400).json({ error: 'Mevcut ve yeni şifre gerekli.' });
-    if (String(newPassword).length < 6 || String(newPassword).length > 72)
-        return res.status(400).json({ error: 'Yeni şifre 6-72 karakter olmalı.' });
-
-    const valid = await bcrypt.compare(String(currentPassword), req.user.passwordHash);
-    if (!valid) return res.status(400).json({ error: 'Mevcut şifre yanlış.' });
-
-    // Bu hesabın diğer bütün oturumları kapanır; değiştiren kişiye yeni token verilir
-    await setFields(req.user, {
-        passwordHash: await bcrypt.hash(String(newPassword), 10),
-        tokenVersion: (req.user.tokenVersion || 0) + 1,
+    const r = await changePassword(req.user, req.body || {}, {
+        compare: (plain, hash) => bcrypt.compare(String(plain), hash),
+        hash: plain => bcrypt.hash(String(plain), 10),
+        setFields,
+        // Bu hesabın diğer bütün oturumları kapanır. Telefonlar da yeniden giriş yapana kadar bildirim almaz
+        // (şifresi ele geçirilen hesapta saldırganınki dahil)
+        cleanup: async user => {
+            await GameSession.deleteMany({ username: user.username });
+            await PanelToken.deleteMany({ username: user.username });
+            await Device.deleteMany({ username: user.username });
+        },
+        signToken,
+        refreshTokens,
     });
-    await GameSession.deleteMany({ username: req.user.username });
-    await PanelToken.deleteMany({ username: req.user.username });
-    // Telefonlar da yeniden giriş yapana kadar bildirim almaz (şifresi ele geçirilen hesapta saldırganınki dahil)
-    await Device.deleteMany({ username: req.user.username });
-    res.json({ success: true, token: signToken(req.user) });
+    res.status(r.status).json(r.body);
 });
 
 // GET /users/:username — profil ve paylaştığı paketler
