@@ -11,6 +11,13 @@ const { mailEnabled, sendMail, verificationMail } = require('../lib/mail');
 const settings = require('../lib/settings');
 const { createUserFromRegistration } = require('../lib/registrations');
 const notify = require('../lib/notify');
+const RefreshToken = require('../models/RefreshToken');
+const { createRefreshService, mongoStore } = require('../lib/refreshTokens');
+
+const refreshTokens = createRefreshService({
+    store: mongoStore(RefreshToken),
+    findUser: username => User.findOne({ username }).select('username isActive isAdmin tokenVersion').lean(),
+});
 
 const router = express.Router();
 
@@ -66,10 +73,28 @@ router.post('/login', async (req, res) => {
     User.updateOne({ _id: user._id }, { $set: { lastSeenAt: new Date() } })
         .catch(err => console.error('lastSeenAt yazılamadı:', err.message));
 
-    res.json({
-        token: signToken(user),
-        isAdmin: user.isAdmin
-    });
+    const body = { token: signToken(user), isAdmin: user.isAdmin };
+    // Yeni launcher şifreyi saklamaz: isterse uzun ömürlü yenileme token'ı alır (eski launcher istemez, etkilenmez)
+    if (req.body.refresh === true) body.refreshToken = await refreshTokens.issue(user);
+    res.json(body);
+});
+
+// POST /auth/refresh { refreshToken } — yeni oturum token'ı ve yeni yenileme token'ı (eskisi bir daha geçmez)
+const refreshesByIp = createCounter({ windowMs: LOGIN_WINDOW, max: 60 });
+router.post('/refresh', async (req, res) => {
+    if (refreshesByIp.hit(req.ip || 'unknown')) return res.status(429).json({ error: TOO_MANY });
+    const result = await refreshTokens.rotate(req.body?.refreshToken);
+    if (!result.ok) {
+        if (result.reason === 'disabled') return res.status(403).json({ error: 'Hesabınız devre dışı.', code: 'disabled' });
+        return res.status(401).json({ error: 'Oturum süresi doldu, tekrar giriş yapın.', code: result.reason });
+    }
+    res.json({ token: signToken(result.user), isAdmin: !!result.user.isAdmin, refreshToken: result.refreshToken });
+});
+
+// POST /auth/logout { refreshToken } — bu girişten türeyen yenileme token'larını kapatır
+router.post('/logout', async (req, res) => {
+    await refreshTokens.revoke(req.body?.refreshToken);
+    res.json({ ok: true });
 });
 
 // POST /auth/register { username, email, password } — kayıt isteği. Ayar 'auto' ise e-posta doğrulanınca hesap
