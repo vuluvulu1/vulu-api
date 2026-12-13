@@ -8,9 +8,11 @@ const mongoose = require('mongoose');
  */
 const router = express.Router();
 
+// Yeni (Rust) launcher: kendini kuran tek dosya. Sabit adlar her kararlı yayında yeni sürüme bağlanır
+// (vulu-launcher tools/publish-release.sh).
 const FILES = {
-    windows: '/releases/vulu-launcher-setup.exe',
-    linux: '/releases/vulu-launcher-setup-x86_64.AppImage',
+    windows: '/releases/rs/vulu.exe',
+    linux: '/releases/rs/vulu-x86_64',
     android: '/releases/android/vulu-launcher.apk',
 };
 const REPEAT_MS = 60 * 60 * 1000;
