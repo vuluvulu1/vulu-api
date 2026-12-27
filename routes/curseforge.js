@@ -1,15 +1,15 @@
 const express = require('express');
-const { requireAuth } = require('../middleware/auth');
+const { requirePackReader } = require('../middleware/auth');
 const { createCounter } = require('../middleware/rateLimit');
 
 /**
- * CurseForge vekili. CurseForge API anahtarı yalnızca sunucuda durur (CURSEFORGE_API_KEY); launcher CurseForge'a
- * bu yollar üzerinden ulaşır. Yalnızca Minecraft içeriği ve aşağıdaki uçlar geçer, yanıtlar kısa süre önbelleğe alınır.
+ * CurseForge vekili. CurseForge API anahtarı yalnızca sunucuda durur (CURSEFORGE_API_KEY); launcher ve
+ * vulu Server Panel CurseForge'a bu yollar üzerinden ulaşır (panel kendi token'ıyla: requirePackReader). Yalnızca Minecraft içeriği ve aşağıdaki uçlar geçer, yanıtlar kısa süre önbelleğe alınır.
  * Modu başka uygulamalardan indirilmeye kapatılmış yapımcıların dosyalarında CurseForge indirme adresi vermez;
  * vekil bunu değiştirmez, launcher kullanıcıyı CurseForge sitesine yönlendirir.
  */
 const router = express.Router();
-router.use(requireAuth);
+router.use(requirePackReader);
 
 const GAME_ID = 432;                                   // Minecraft
 const CLASS_IDS = new Set([6, 12, 4471, 6552]);        // mod, kaynak paketi, modpack, shader
@@ -26,7 +26,8 @@ const cache = new Map();   // anahtar → { at, ttl, status, body }
 
 router.use((req, res, next) => {
     if (!process.env.CURSEFORGE_API_KEY) return res.status(503).json({ error: 'CurseForge henüz ayarlanmadı.' });
-    if (limit.hit(req.user.username)) return res.status(429).json({ error: 'Çok fazla CurseForge isteği. Biraz bekleyip tekrar dene.' });
+    // Panel ve launcher ayrı sayılır: panelin büyük bir paketi okuması launcher'daki aramayı kesmesin
+    if (limit.hit((req.panelToken ? 'panel:' : '') + req.user.username)) return res.status(429).json({ error: 'Çok fazla CurseForge isteği. Biraz bekleyip tekrar dene.' });
     next();
 });
 

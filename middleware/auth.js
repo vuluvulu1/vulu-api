@@ -53,7 +53,7 @@ const PANEL_PREFIX = 'vpt_';
 const panelTokenHash = token => crypto.createHash('sha256').update(String(token)).digest('hex');
 
 /**
- * Paketleri okuyan uç noktalar için: launcher oturumu ya da vulu Server Panel token'ı (vpt_…) kabul edilir.
+ * Paketleri okuyan uç noktalar ve CurseForge vekili için: launcher oturumu ya da vulu Server Panel token'ı (vpt_…) kabul edilir.
  * Panel token'ı başka hiçbir uç noktada geçmez.
  */
 async function requirePackReader(req, res, next) {
