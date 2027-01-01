@@ -61,6 +61,9 @@ const packSchema = new mongoose.Schema({
     changelog: { type: [changeSchema], default: [] },
     // Paketi görebilecek roller; boşsa herkese açık (bkz. lib/access.js)
     roles: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Role' }], default: [] },
+    // Test paketi: lisansına bakılmadan bütün modları sunucuya kopyalanır; paketi de kopyaları da yalnızca
+    // yayınlayan (author) görür (bkz. lib/access.js, lib/packMirror.js)
+    mirrorAll: { type: Boolean, default: false },
 });
 
 module.exports = mongoose.model('Pack', packSchema, 'packs');

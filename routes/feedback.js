@@ -65,7 +65,7 @@ router.get('/attachments/:id', requireAuth, async (req, res) => {
     const owner = await Feedback.findOne({ 'attachments.id': id }).select('pack').lean();
     const uploader = file.metadata?.uploader === String(req.user._id);
     if (!owner && !uploader && !req.user.isAdmin) return res.status(404).json({ error: 'Dosya bulunamadı.' });
-    if (owner && mongoose.isValidObjectId(owner.pack) && !canSeePack(req.user, await Pack.findById(owner.pack).select('roles').lean()))
+    if (owner && mongoose.isValidObjectId(owner.pack) && !canSeePack(req.user, await Pack.findById(owner.pack).select('roles author mirrorAll').lean()))
         return res.status(404).json({ error: 'Dosya bulunamadı.' });
     const mime = file.metadata?.mime || 'application/octet-stream';
     res.set({
@@ -143,7 +143,7 @@ router.get('/counts', requireAuth, async (req, res) => {
 router.get('/', requireAuth, async (req, res) => {
     const filter = packFilter(req.query.pack);
     if (!filter) return res.status(400).json({ error: 'Geçersiz paket.' });
-    if (filter.pack && !canSeePack(req.user, await Pack.findById(filter.pack).select('roles').lean()))
+    if (filter.pack && !canSeePack(req.user, await Pack.findById(filter.pack).select('roles author mirrorAll').lean()))
         return res.status(404).json({ error: 'Paket bulunamadı.' });
 
     // Açıklar önce, sonra en yeniler
@@ -162,7 +162,7 @@ router.post('/', requireAuth, async (req, res) => {
 
     const filter = packFilter(req.body.pack);
     if (!filter) return res.status(400).json({ error: 'Geçersiz paket.' });
-    if (filter.pack && !canSeePack(req.user, await Pack.findById(filter.pack).select('roles').lean()))
+    if (filter.pack && !canSeePack(req.user, await Pack.findById(filter.pack).select('roles author mirrorAll').lean()))
         return res.status(404).json({ error: 'Paket bulunamadı.' });
 
     const last = await Feedback.findOne({ authorId: req.user._id }).sort({ createdAt: -1 }).select('createdAt').lean();

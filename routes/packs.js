@@ -46,8 +46,10 @@ const fileCollection = () => mongoose.connection.db.collection(`${BUCKET}.files`
 
 /** Paketin istemciye gönderilen hali. Hangi rollere açık olduğunu yalnızca adminler görür. */
 function toClient(pack, user) {
+    // Test paketinin özel kopyaları yalnızca yayınlayana bildirilir
+    const own = !!pack.mirrorAll && canSeePack(user, pack);
     return {
-        ...(user && user.isAdmin ? { roles: (pack.roles || []).map(String) } : {}),
+        ...(user && user.isAdmin ? { roles: (pack.roles || []).map(String), mirrorAll: !!pack.mirrorAll } : {}),
         id: String(pack._id),
         name: pack.name,
         description: pack.description || '',
@@ -60,7 +62,7 @@ function toClient(pack, user) {
         createdAt: pack.createdAt,
         updatedAt: pack.updatedAt,
         // mirrored: dosyanın kopyası sunucuda var; launcher önce /packs/blob/<sha1>'den indirir
-        mods: (pack.mods || []).map(m => ({ ...(typeof m.toObject === 'function' ? m.toObject() : m), mirrored: packMirror.has(m.sha1) })),
+        mods: (pack.mods || []).map(m => ({ ...(typeof m.toObject === 'function' ? m.toObject() : m), mirrored: packMirror.has(m.sha1) || (own && packMirror.hasFull(m.sha1)) })),
         includes: pack.includes || [],
         overridesSize: pack.overridesSize || 0,
         hasCover: !!pack.coverFileId,
@@ -98,14 +100,23 @@ function streamFile(res, fileId, contentType, cacheable) {
 
 /** Bütün paketlerin dosyalarını aynalar (arka planda; yayın ve silme beklemez). */
 function syncMirror() {
-    packMirror.sync(() => Pack.find({}, { mods: 1 }).lean(), MOD_HOSTS);
+    packMirror.sync(() => Pack.find({}, { mods: 1, mirrorAll: 1 }).lean(), MOD_HOSTS);
 }
 
 // GET /packs/blob/:sha1 — paket dosyasının sunucudaki kopyası (dosya içeriği hash'iyle sabit, önbelleğe alınabilir)
-router.get('/blob/:sha1', requirePackReader, (req, res) => {
-    const file = packMirror.blobPath(req.params.sha1);
+// Test paketinin özel kopyası yalnızca o paketi yayınlayana verilir ve ara sunucularda saklanmaz
+router.get('/blob/:sha1', requirePackReader, async (req, res) => {
+    const sha1 = req.params.sha1.toLowerCase();
+    let file = packMirror.blobPath(sha1);
+    let cache = { maxAge: '7d', immutable: true };
+    if (!packMirror.has(sha1) && packMirror.hasFull(sha1)
+        && await Pack.exists({ mirrorAll: true, author: req.user.username, 'mods.sha1': sha1 })) {
+        file = packMirror.fullPath(sha1);
+        cache = { cacheControl: false };
+        res.set('Cache-Control', 'private, no-store');
+    }
     if (!file) return res.status(404).json({ error: 'Dosya bulunamadı.' });
-    res.sendFile(file, { maxAge: '7d', immutable: true, headers: { 'Content-Type': 'application/octet-stream' } }, err => {
+    res.sendFile(file, { ...cache, headers: { 'Content-Type': 'application/octet-stream' } }, err => {
         if (err && !res.headersSent) res.status(404).json({ error: 'Dosya bulunamadı.' });
     });
 });
@@ -276,8 +287,10 @@ router.post('/', requireAuth, requireAdmin, async (req, res) => {
     const clearIcon = !icon && body.clearIcon === true;
 
     // Kimler erişebilir: rol kimlikleri; boş liste herkese açık demek. Verilmezse (ya da null) güncellemede eskisi kalır.
+    // Test paketini zaten yalnızca yayınlayan görür; rolleri okunmaz. Verilmezse güncellemede eski seçim kalır.
+    const mirrorAll = typeof body.mirrorAll === 'boolean' ? body.mirrorAll : undefined;
     let roles;
-    if (body.roles !== undefined && body.roles !== null) {
+    if (!mirrorAll && body.roles !== undefined && body.roles !== null) {
         const checked = await cleanRoles(body.roles);
         if (checked.error) return res.status(400).json({ error: checked.error });
         roles = checked.roles;
@@ -303,10 +316,13 @@ router.post('/', requireAuth, requireAdmin, async (req, res) => {
     if (clearIcon) { fields.iconFileId = null; fields.iconExt = null; }
     if (typeof body.backgroundAsIcon === 'boolean') fields.backgroundAsIcon = body.backgroundAsIcon;
     if (roles) fields.roles = roles;
+    if (mirrorAll !== undefined) fields.mirrorAll = mirrorAll;
 
     if (body.id) {
         const pack = await findPack(body.id);
-        if (!pack) return res.status(404).json({ error: 'Güncellenecek paket bulunamadı.' });
+        if (!pack || !canSeePack(req.user, pack)) return res.status(404).json({ error: 'Güncellenecek paket bulunamadı.' });
+        // Test paketi, kimlerin göreceği seçilmeden başkalarına açılmaz
+        if (pack.mirrorAll && mirrorAll === false && !roles) return res.status(400).json({ error: 'Kimlerin görebileceği seçilmeli.' });
 
         const oldOverrides = pack.overridesFileId;
         const oldCover = cover ? pack.coverFileId : null;
@@ -347,7 +363,8 @@ async function cleanRoles(value) {
 // PUT /packs/:id/roles { roles }  (admin) — yalnızca kimlerin görebileceği değişir; yeni revizyon açılmaz
 router.put('/:id/roles', requireAuth, requireAdmin, async (req, res) => {
     const pack = await findPack(req.params.id);
-    if (!pack) return res.status(404).json({ error: 'Paket bulunamadı.' });
+    if (!pack || !canSeePack(req.user, pack)) return res.status(404).json({ error: 'Paket bulunamadı.' });
+    if (pack.mirrorAll) return res.status(400).json({ error: 'Test paketini yalnızca sen görürsün. Açmak için ayrıntılı yayında "Tüm modları sunucuya kopyala" işaretini kaldır.' });
     const { roles, error } = await cleanRoles((req.body || {}).roles);
     if (error) return res.status(400).json({ error });
     pack.roles = roles;
@@ -358,7 +375,7 @@ router.put('/:id/roles', requireAuth, requireAdmin, async (req, res) => {
 // DELETE /packs/:id  (admin)
 router.delete('/:id', requireAuth, requireAdmin, async (req, res) => {
     const pack = await findPack(req.params.id);
-    if (!pack) return res.status(404).json({ error: 'Paket bulunamadı.' });
+    if (!pack || !canSeePack(req.user, pack)) return res.status(404).json({ error: 'Paket bulunamadı.' });
     await Pack.deleteOne({ _id: pack._id });
     await Feedback.deleteMany({ pack: pack._id });
     await deleteFile(pack.overridesFileId);
