@@ -91,6 +91,7 @@ app.use('/download', require('./routes/download'));
 app.use('/radio', require('./routes/radio'));
 app.use('/progress', require('./routes/progress'));
 app.use('/map', require('./routes/map'));
+app.use('/mobile/reports', require('./routes/mobileReports'));
 
 // Sağlık kontrolü
 app.get('/ping', (req, res) => res.json({ status: 'ok' }));
